@@ -1,0 +1,3 @@
+# Copia a .dev.vars (no se sube). En producción: pnpm wrangler secret put ARCADE_VERIFIER_SECRET
+# Clave secreta (S...) de la cuenta verifier registrada en los juegos del contrato arcade.
+ARCADE_VERIFIER_SECRET=

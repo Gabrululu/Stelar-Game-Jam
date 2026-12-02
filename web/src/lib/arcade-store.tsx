@@ -1,0 +1,241 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import lumen from "@/assets/lumen-runner.jpg";
+import tactics from "@/assets/soroban-tactics.jpg";
+import friendbot from "@/assets/friendbot-frenzy.jpg";
+import anchor from "@/assets/anchor-wars.jpg";
+import chess from "@/assets/horizon-chess.jpg";
+import { type WalletInfo } from "@/services/stellarAdapter";
+import { fromStroops, readGame, readLeaderboard } from "@/services/arcadeContract";
+import { isOnchainEnabled } from "@/lib/stellar";
+import { listPublishedGames, type StoredGameMeta } from "@/services/gamesApi";
+
+export const CATEGORIES = [
+  "Todos",
+  "Turn-Based",
+  "Arcade",
+  "Multiplayer",
+  "Free-to-Play",
+  "Micro-pay",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** Una posición del leaderboard on-chain. */
+export interface LeaderEntry {
+  player: string;
+  score: number;
+  /** Ledger en que se logró. */
+  ledger: number;
+}
+
+/** Estado del juego en el contrato `arcade`. */
+export interface OnchainState {
+  creator: string;
+  feeXlm: number;
+  plays: number;
+  tipsXlm: number;
+  /** Si existe, los puntajes necesitan la co-firma de esta cuenta. */
+  verifier: string | undefined;
+  leaderboard: LeaderEntry[];
+}
+
+/** Metadatos del catálogo (no viven on-chain). */
+export interface GameMeta {
+  id: string;
+  title: string;
+  genre: string;
+  /** Etiquetas de género; Free-to-Play / Micro-pay se deducen de la tarifa on-chain. */
+  tags: string[];
+  cover: string;
+  description: string;
+  controls: string[];
+  buildUrl?: string | undefined;
+  /** Contrato Soroban propio del juego (opcional, lo indica el creador). */
+  contractId?: string | undefined;
+}
+
+export interface Game extends GameMeta {
+  /**
+   * `undefined` = cargando, `null` = no registrado en el contrato (o contrato sin configurar),
+   * `"error"` = no se pudo leer la red.
+   */
+  chain: OnchainState | null | "error" | undefined;
+}
+
+/** Catálogo curado: juegos registrados en el contrato de testnet (ver contracts/README.md). */
+const CATALOG: GameMeta[] = [
+  {
+    id: "lumen-runner",
+    title: "Lumen Runner",
+    genre: "Arcade",
+    tags: ["Arcade"],
+    cover: lumen,
+    description:
+      "Corre por los tejados de Testnet City recolectando lumens antes de que el Friendbot se quede sin fondos. Cada récord se ancla on-chain.",
+    controls: ["← → mover", "Espacio saltar", "Shift dash"],
+  },
+  {
+    id: "soroban-tactics",
+    title: "Soroban Tactics",
+    genre: "Turn-Based",
+    tags: ["Turn-Based"],
+    cover: tactics,
+    description:
+      "Estrategia por turnos donde cada movimiento es una invocación de contrato. Optimiza tu gas o pierde la partida.",
+    controls: ["Click seleccionar unidad", "Click mover/atacar", "E terminar turno"],
+  },
+  {
+    id: "friendbot-frenzy",
+    title: "Friendbot Frenzy",
+    genre: "Arcade",
+    tags: ["Arcade", "Multiplayer"],
+    cover: friendbot,
+    description:
+      "Los Friendbots se volvieron locos y llueven 10,000 XLM de testnet. Atrapa todos los que puedas sin tocar las transacciones fallidas.",
+    controls: ["Mouse mover cesta", "Click power-up"],
+  },
+  {
+    id: "anchor-wars",
+    title: "Anchor Wars",
+    genre: "Multiplayer",
+    tags: ["Multiplayer"],
+    cover: anchor,
+    description:
+      "Batallas espaciales multijugador entre anchors rivales. Controla rutas de pago y domina la galaxia de liquidez.",
+    controls: ["WASD pilotar", "Click disparar", "Q escudo"],
+  },
+  {
+    id: "horizon-chess",
+    title: "Horizon Chess",
+    genre: "Turn-Based",
+    tags: ["Turn-Based", "Multiplayer"],
+    cover: chess,
+    description:
+      "Ajedrez holográfico sobre el horizonte de Stellar. Cada jugada se cierra en un ledger de 5 segundos.",
+    controls: ["Arrastrar pieza", "R rendirse", "D ofrecer tablas"],
+  },
+];
+
+/** Metadatos guardados en KV (`/api/games`) → forma del catálogo. */
+export const fromStored = (m: StoredGameMeta): GameMeta => ({
+  id: m.id,
+  title: m.title,
+  genre: m.genre,
+  tags: [m.genre],
+  cover: m.coverUrl ?? lumen,
+  description: m.description,
+  controls: [],
+  buildUrl: m.buildUrl,
+  contractId: m.contractId,
+});
+
+/** Lee del contrato el estado de un juego y su leaderboard. */
+export async function loadOnchainState(id: string): Promise<OnchainState | null> {
+  if (!isOnchainEnabled()) return null;
+  const [g, board] = await Promise.all([readGame(id), readLeaderboard(id)]);
+  if (!g) return null;
+  return {
+    creator: g.creator,
+    feeXlm: fromStroops(g.fee),
+    plays: Number(g.plays),
+    tipsXlm: fromStroops(g.tips),
+    verifier: g.verifier ?? undefined,
+    leaderboard: board.map((e) => ({ player: e.player, score: Number(e.score), ledger: e.ledger })),
+  };
+}
+
+export const onchain = (g: Game): OnchainState | undefined =>
+  g.chain && g.chain !== "error" ? g.chain : undefined;
+
+export function matchesCategory(g: Game, cat: Category): boolean {
+  if (cat === "Todos") return true;
+  const state = onchain(g);
+  if (cat === "Free-to-Play") return state?.feeXlm === 0;
+  if (cat === "Micro-pay") return (state?.feeXlm ?? 0) > 0;
+  return g.tags.includes(cat);
+}
+
+interface Ctx {
+  games: Game[];
+  wallet: WalletInfo | null;
+  setWallet: (w: WalletInfo | null) => void;
+  /** Agrega (o reemplaza) un juego en la lista y lee su estado on-chain. */
+  addGame: (meta: GameMeta) => void;
+  /** Vuelve a leer del contrato el estado de un juego. */
+  refreshGame: (id: string) => Promise<void>;
+  uploadOpen: boolean;
+  setUploadOpen: (v: boolean) => void;
+}
+
+// Keep one context instance across hot reloads so the provider and consumers always match.
+const g = globalThis as { __arcadeCtx?: React.Context<Ctx | null> };
+const ArcadeContext = g.__arcadeCtx ?? (g.__arcadeCtx = createContext<Ctx | null>(null));
+
+export function ArcadeProvider({ children }: { children: ReactNode }) {
+  // El estado on-chain arranca en `undefined` (cargando) en SSR y cliente: sin desajustes de hidratación.
+  const [games, setGames] = useState<Game[]>(() =>
+    CATALOG.map((m) => ({ ...m, chain: undefined })),
+  );
+  const [wallet, setWallet] = useState<WalletInfo | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+
+  const setChain = useCallback((id: string, chain: Game["chain"]) => {
+    setGames((p) => p.map((x) => (x.id === id ? { ...x, chain } : x)));
+  }, []);
+
+  const refreshGame = useCallback(
+    async (id: string) => {
+      try {
+        setChain(id, await loadOnchainState(id));
+      } catch (e) {
+        console.warn(`No se pudo leer ${id} del contrato arcade`, e);
+        setChain(id, "error");
+      }
+    },
+    [setChain],
+  );
+
+  const addGame = useCallback(
+    (meta: GameMeta) => {
+      setGames((p) => [{ ...meta, chain: undefined }, ...p.filter((x) => x.id !== meta.id)]);
+      void refreshGame(meta.id);
+    },
+    [refreshGame],
+  );
+
+  useEffect(() => {
+    CATALOG.forEach((m) => void refreshGame(m.id));
+    // Juegos publicados por la comunidad (metadatos en Cloudflare KV).
+    listPublishedGames()
+      .then((stored) => {
+        const known = new Set(CATALOG.map((m) => m.id));
+        stored
+          .filter((m) => !known.has(m.id))
+          .reverse()
+          .forEach((m) => addGame(fromStored(m)));
+      })
+      .catch((e: unknown) => console.warn("No se pudieron leer los juegos publicados", e));
+  }, [refreshGame, addGame]);
+
+  const value = useMemo(
+    () => ({ games, wallet, setWallet, addGame, refreshGame, uploadOpen, setUploadOpen }),
+    [games, wallet, addGame, refreshGame, uploadOpen],
+  );
+  return <ArcadeContext.Provider value={value}>{children}</ArcadeContext.Provider>;
+}
+
+export function useArcade() {
+  const c = useContext(ArcadeContext);
+  if (!c) throw new Error("useArcade must be inside ArcadeProvider");
+  return c;
+}
+
+export const formatFee = (fee: number | undefined) =>
+  fee === undefined ? "—" : fee === 0 ? "Free" : `${fee} XLM`;
