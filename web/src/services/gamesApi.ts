@@ -48,6 +48,8 @@ async function signWithWallet(
 export async function listPublishedGames(): Promise<{
   games: StoredGameMeta[];
   admin: string | undefined;
+  /** Dueño + admins adicionales del contrato. */
+  admins?: string[];
 }> {
   return parse(await fetch("/api/games"));
 }
@@ -86,16 +88,16 @@ export async function updatePublishedGame(
   ).game;
 }
 
-/** Oculta o vuelve a mostrar un juego (firma el admin del contrato). */
+/** Oculta o vuelve a mostrar un juego (firma un admin del contrato). */
 export async function moderateGame(
-  admin: string,
+  signer: string,
   id: string,
   action: "hide" | "unhide",
 ): Promise<StoredGameMeta> {
-  const signed = await signWithWallet(admin, action, id);
+  const signed = await signWithWallet(signer, action, id);
   return (
     await parse<{ game: StoredGameMeta }>(
-      await send("/api/moderate", "POST", { id, action, ...signed }),
+      await send("/api/moderate", "POST", { id, action, signer, ...signed }),
     )
   ).game;
 }

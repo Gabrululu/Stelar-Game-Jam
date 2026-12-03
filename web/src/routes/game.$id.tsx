@@ -62,7 +62,7 @@ export const Route = createFileRoute("/game/$id")({
 
 function GamePage() {
   const { id } = Route.useParams();
-  const { games, wallet, setWallet, refreshGame, admin, addGame } = useArcade();
+  const { games, wallet, setWallet, refreshGame, isAdmin, addGame } = useArcade();
   const game = games.find((g) => g.id === id);
   const [tipOpen, setTipOpen] = useState(false);
   const [amount, setAmount] = useState("5");
@@ -123,13 +123,12 @@ function GamePage() {
 
   const community = game.community;
   const isCreator = !!community && wallet?.address === community.creator;
-  const isAdmin = !!admin && wallet?.address === admin;
 
   const moderate = async (action: "hide" | "unhide") => {
-    if (!admin) return;
+    if (!wallet || !isAdmin) return;
     setModerating(true);
     try {
-      addGame(fromStored(await moderateGame(admin, game.id, action)));
+      addGame(fromStored(await moderateGame(wallet.address, game.id, action)));
       toast.success(action === "hide" ? "Juego oculto del catálogo" : "Juego visible otra vez");
     } catch (e) {
       toast.error((e as Error).message);
@@ -139,7 +138,7 @@ function GamePage() {
   };
 
   const resetBoard = async () => {
-    if (!admin) return;
+    if (!wallet || !isAdmin) return;
     if (
       !window.confirm(
         `¿Reiniciar el leaderboard de ${game.title}? El top y los récords empiezan de cero (temporada nueva).`,
@@ -148,7 +147,7 @@ function GamePage() {
       return;
     setModerating(true);
     try {
-      const { season, hash } = await resetLeaderboard(admin, game.id);
+      const { season, hash } = await resetLeaderboard(wallet.address, game.id);
       await refreshGame(game.id);
       toast.success(`Leaderboard reiniciado: temporada ${season}`, {
         action: { label: "Ver tx", onClick: () => window.open(EXPLORER_TX(hash), "_blank") },

@@ -2,17 +2,17 @@
  * Metadatos de juegos publicados desde la UI, en Cloudflare KV (binding `GAMES`). El estado
  * económico (creador, tarifa, puntajes, propinas) sigue viviendo en el contrato `arcade`.
  *
- * - `GET  /api/games`          → { games, admin } (los ocultos van marcados `hidden`).
+ * - `GET  /api/games`          → { games, admin, admins } (los ocultos van marcados `hidden`).
  * - `POST /api/games`          → publica: { meta, txHash, signature, timestamp }.
  * - `PUT  /api/games`          → edita:   { meta, signature, timestamp }.
- * - `POST /api/moderate`       → oculta o muestra (solo el admin del contrato).
+ * - `POST /api/moderate`       → oculta o muestra (cualquier admin del contrato).
  * - `POST /api/report`         → reporta un juego (cualquiera, con rate limit).
  * - `POST /api/covers`         → sube una portada (≤ 1 MB) → { url }.
  * - `GET  /api/cover/<key>`    → sirve la portada.
  *
  * Propiedad: publicar exige (1) `txHash` = la tx exitosa de `arcade.register_game` para ese id,
  * que da el creador, y (2) una firma SEP-53 de ese creador sobre los metadatos. Editar exige
- * la firma del creador guardado. Moderar, la firma del admin del contrato.
+ * la firma del creador guardado. Moderar, la firma de un admin del contrato (`admins()`).
  */
 import {
   Address,
@@ -188,18 +188,24 @@ async function registrationCreator(txHash: string, id: string): Promise<string> 
   return creator;
 }
 
-let adminCache: { address: string; at: number } | undefined;
-/** Admin del contrato arcade (cache de 5 min). */
-async function contractAdmin(): Promise<string> {
-  if (adminCache && Date.now() - adminCache.at < 5 * 60 * 1000) return adminCache.address;
-  const c = await contract.Client.from({
+let adminsCache: { list: string[]; at: number } | undefined;
+/**
+ * Admins del contrato arcade: dueño primero y luego los adicionales (cache de 1 min). Si el
+ * contrato aún no tiene `admins()` (versión anterior), usa solo `admin()`.
+ */
+async function contractAdmins(): Promise<string[]> {
+  if (adminsCache && Date.now() - adminsCache.at < 60 * 1000) return adminsCache.list;
+  const c = (await contract.Client.from({
     contractId: stellarConfig.arcadeContractId,
     rpcUrl: stellarConfig.rpcUrl,
     networkPassphrase: stellarConfig.networkPassphrase,
-  });
-  const tx = await (c as unknown as { admin: () => Promise<{ result: string }> }).admin();
-  adminCache = { address: tx.result, at: Date.now() };
-  return tx.result;
+  })) as unknown as {
+    admin: () => Promise<{ result: string }>;
+    admins?: () => Promise<{ result: string[] }>;
+  };
+  const list = c.admins ? (await c.admins()).result : [(await c.admin()).result];
+  adminsCache = { list, at: Date.now() };
+  return list;
 }
 
 // ----- KV -------------------------------------------------------------------------
@@ -236,13 +242,13 @@ export function handleList(): Promise<Response> {
     const games = (await Promise.all(keys.map((k) => ns.get<StoredGameMeta>(k, "json"))))
       .filter((g): g is StoredGameMeta => g !== null)
       .sort((a, b) => b.createdAt - a.createdAt);
-    let admin: string | undefined;
+    let admins: string[] = [];
     try {
-      admin = stellarConfig.arcadeContractId ? await contractAdmin() : undefined;
+      admins = stellarConfig.arcadeContractId ? await contractAdmins() : [];
     } catch (e) {
-      console.warn("No se pudo leer el admin del contrato", e);
+      console.warn("No se pudieron leer los admins del contrato", e);
     }
-    return json({ games, admin }, 200, "public, max-age=10");
+    return json({ games, admin: admins[0], admins }, 200, "public, max-age=10");
   });
 }
 
@@ -301,7 +307,11 @@ export function handleModerate(request: Request): Promise<Response> {
     if (action !== "hide" && action !== "unhide") throw new HttpError(400, "Acción inválida");
     const current = await readStored(id);
     if (!current) throw new HttpError(404, "Juego no encontrado");
-    await requireSignature(await contractAdmin(), action, id, body);
+    const signer = typeof body["signer"] === "string" ? body["signer"] : "";
+    if (!(await contractAdmins()).includes(signer)) {
+      throw new HttpError(403, "Solo un admin del contrato puede moderar");
+    }
+    await requireSignature(signer, action, id, body);
     const stored: StoredGameMeta = { ...current, hidden: action === "hide" };
     if (action === "unhide") stored.reports = 0;
     await gamesKv().put(PREFIX + id, JSON.stringify(stored));

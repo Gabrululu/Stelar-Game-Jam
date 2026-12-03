@@ -179,8 +179,10 @@ export function matchesCategory(g: Game, cat: Category): boolean {
 interface Ctx {
   /** Juegos visibles (los ocultos por moderación solo los ve el admin). */
   games: Game[];
-  /** Admin del contrato arcade (modera juegos de la comunidad). */
-  admin: string | undefined;
+  /** Admins del contrato arcade (moderan juegos y reinician leaderboards). */
+  admins: string[];
+  /** La wallet conectada es admin. */
+  isAdmin: boolean;
   wallet: WalletInfo | null;
   setWallet: (w: WalletInfo | null) => void;
   /** Agrega (o reemplaza) un juego en la lista y lee su estado on-chain. */
@@ -202,7 +204,7 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
   );
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [admin, setAdmin] = useState<string | undefined>();
+  const [admins, setAdmins] = useState<string[]>([]);
 
   const setChain = useCallback((id: string, chain: Game["chain"]) => {
     setGames((p) => p.map((x) => (x.id === id ? { ...x, chain } : x)));
@@ -236,8 +238,8 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
     CATALOG.forEach((m) => void refreshGame(m.id));
     // Juegos publicados por la comunidad (metadatos en Cloudflare KV).
     listPublishedGames()
-      .then(({ games: stored, admin }) => {
-        setAdmin(admin);
+      .then(({ games: stored, admin, admins }) => {
+        setAdmins(admins ?? (admin ? [admin] : []));
         const known = new Set(CATALOG.map((m) => m.id));
         stored
           .filter((m) => !known.has(m.id))
@@ -247,7 +249,7 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
       .catch((e: unknown) => console.warn("No se pudieron leer los juegos publicados", e));
   }, [refreshGame, addGame]);
 
-  const isAdmin = !!admin && wallet?.address === admin;
+  const isAdmin = !!wallet && admins.includes(wallet.address);
   const visible = useMemo(
     () => (isAdmin ? games : games.filter((g) => !g.community?.hidden)),
     [games, isAdmin],
@@ -255,7 +257,8 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       games: visible,
-      admin,
+      admins,
+      isAdmin,
       wallet,
       setWallet,
       addGame,
@@ -263,7 +266,7 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
       uploadOpen,
       setUploadOpen,
     }),
-    [visible, admin, wallet, addGame, refreshGame, uploadOpen],
+    [visible, admins, isAdmin, wallet, addGame, refreshGame, uploadOpen],
   );
   return <ArcadeContext.Provider value={value}>{children}</ArcadeContext.Provider>;
 }

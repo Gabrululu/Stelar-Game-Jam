@@ -41,7 +41,7 @@ interface ArcadeMethods {
   leaderboard(args: { id: string }): Tx<OnchainEntry[]>;
   best_score(args: { id: string; player: string }): Tx<bigint | undefined>;
   season(args: { id: string }): Tx<number>;
-  reset_board(args: { id: string }): Tx<number>;
+  reset_board(args: { by: string; id: string }): Tx<number>;
   tip(args: { from: string; id: string; amount: bigint }): Tx<bigint>;
 }
 
@@ -52,6 +52,7 @@ export const ARCADE_ERRORS: Record<number, string> = {
   3: "Id de juego inválido (1 a 64 caracteres)",
   4: "La tarifa no puede ser negativa",
   5: "El monto debe ser mayor que 0",
+  6: "Tu wallet no es admin del contrato",
 };
 
 /** Traduce errores de simulación/envío (p. ej. "Error(Contract, #2)") a un mensaje legible. */
@@ -125,9 +126,9 @@ export async function readSeason(id: string): Promise<number> {
   }
 }
 
-/** Solo el admin del contrato: empieza una temporada nueva del leaderboard. */
-export async function resetBoardOnchain(admin: string, id: string) {
-  return send(await (await client(admin)).reset_board({ id }));
+/** Cualquier admin del contrato (`by` firma): empieza una temporada nueva del leaderboard. */
+export async function resetBoardOnchain(by: string, id: string) {
+  return send(await (await client(by)).reset_board({ by, id }));
 }
 
 /** Mejor puntaje de la temporada actual de un jugador en un juego (o `null` si nunca jugó). */
