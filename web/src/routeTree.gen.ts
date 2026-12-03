@@ -10,8 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiCoversRouteImport } from './routes/api/covers'
 import { Route as ApiGamesRouteImport } from './routes/api/games'
+import { Route as ApiModerateRouteImport } from './routes/api/moderate'
+import { Route as ApiReportRouteImport } from './routes/api/report'
 import { Route as GameIdRouteImport } from './routes/game.$id'
+import { Route as PlayerAddressRouteImport } from './routes/player.$address'
+import { Route as ApiCoverKeyRouteImport } from './routes/api/cover.$key'
 import { Route as ApiScoreCosignRouteImport } from './routes/api/score/cosign'
 import { Route as ApiScoreSessionRouteImport } from './routes/api/score/session'
 
@@ -20,14 +25,39 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCoversRoute = ApiCoversRouteImport.update({
+  id: '/api/covers',
+  path: '/api/covers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGamesRoute = ApiGamesRouteImport.update({
   id: '/api/games',
   path: '/api/games',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiModerateRoute = ApiModerateRouteImport.update({
+  id: '/api/moderate',
+  path: '/api/moderate',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportRoute = ApiReportRouteImport.update({
+  id: '/api/report',
+  path: '/api/report',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const GameIdRoute = GameIdRouteImport.update({
   id: '/game/$id',
   path: '/game/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlayerAddressRoute = PlayerAddressRouteImport.update({
+  id: '/player/$address',
+  path: '/player/$address',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCoverKeyRoute = ApiCoverKeyRouteImport.update({
+  id: '/api/cover/$key',
+  path: '/api/cover/$key',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiScoreCosignRoute = ApiScoreCosignRouteImport.update({
@@ -43,23 +73,38 @@ const ApiScoreSessionRoute = ApiScoreSessionRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/covers': typeof ApiCoversRoute
   '/api/games': typeof ApiGamesRoute
+  '/api/moderate': typeof ApiModerateRoute
+  '/api/report': typeof ApiReportRoute
   '/game/$id': typeof GameIdRoute
+  '/player/$address': typeof PlayerAddressRoute
+  '/api/cover/$key': typeof ApiCoverKeyRoute
   '/api/score/cosign': typeof ApiScoreCosignRoute
   '/api/score/session': typeof ApiScoreSessionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/covers': typeof ApiCoversRoute
   '/api/games': typeof ApiGamesRoute
+  '/api/moderate': typeof ApiModerateRoute
+  '/api/report': typeof ApiReportRoute
   '/game/$id': typeof GameIdRoute
+  '/player/$address': typeof PlayerAddressRoute
+  '/api/cover/$key': typeof ApiCoverKeyRoute
   '/api/score/cosign': typeof ApiScoreCosignRoute
   '/api/score/session': typeof ApiScoreSessionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/covers': typeof ApiCoversRoute
   '/api/games': typeof ApiGamesRoute
+  '/api/moderate': typeof ApiModerateRoute
+  '/api/report': typeof ApiReportRoute
   '/game/$id': typeof GameIdRoute
+  '/player/$address': typeof PlayerAddressRoute
+  '/api/cover/$key': typeof ApiCoverKeyRoute
   '/api/score/cosign': typeof ApiScoreCosignRoute
   '/api/score/session': typeof ApiScoreSessionRoute
 }
@@ -67,30 +112,50 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/api/covers'
     | '/api/games'
+    | '/api/moderate'
+    | '/api/report'
     | '/game/$id'
+    | '/player/$address'
+    | '/api/cover/$key'
     | '/api/score/cosign'
     | '/api/score/session'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/api/covers'
     | '/api/games'
+    | '/api/moderate'
+    | '/api/report'
     | '/game/$id'
+    | '/player/$address'
+    | '/api/cover/$key'
     | '/api/score/cosign'
     | '/api/score/session'
   id:
     | '__root__'
     | '/'
+    | '/api/covers'
     | '/api/games'
+    | '/api/moderate'
+    | '/api/report'
     | '/game/$id'
+    | '/player/$address'
+    | '/api/cover/$key'
     | '/api/score/cosign'
     | '/api/score/session'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiCoversRoute: typeof ApiCoversRoute
   ApiGamesRoute: typeof ApiGamesRoute
+  ApiModerateRoute: typeof ApiModerateRoute
+  ApiReportRoute: typeof ApiReportRoute
   GameIdRoute: typeof GameIdRoute
+  PlayerAddressRoute: typeof PlayerAddressRoute
+  ApiCoverKeyRoute: typeof ApiCoverKeyRoute
   ApiScoreCosignRoute: typeof ApiScoreCosignRoute
   ApiScoreSessionRoute: typeof ApiScoreSessionRoute
 }
@@ -104,6 +169,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/covers': {
+      id: '/api/covers'
+      path: '/api/covers'
+      fullPath: '/api/covers'
+      preLoaderRoute: typeof ApiCoversRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/games': {
       id: '/api/games'
       path: '/api/games'
@@ -111,11 +183,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGamesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/moderate': {
+      id: '/api/moderate'
+      path: '/api/moderate'
+      fullPath: '/api/moderate'
+      preLoaderRoute: typeof ApiModerateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/report': {
+      id: '/api/report'
+      path: '/api/report'
+      fullPath: '/api/report'
+      preLoaderRoute: typeof ApiReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/game/$id': {
       id: '/game/$id'
       path: '/game/$id'
       fullPath: '/game/$id'
       preLoaderRoute: typeof GameIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/player/$address': {
+      id: '/player/$address'
+      path: '/player/$address'
+      fullPath: '/player/$address'
+      preLoaderRoute: typeof PlayerAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cover/$key': {
+      id: '/api/cover/$key'
+      path: '/api/cover/$key'
+      fullPath: '/api/cover/$key'
+      preLoaderRoute: typeof ApiCoverKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/score/cosign': {
@@ -137,8 +237,13 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiCoversRoute: ApiCoversRoute,
   ApiGamesRoute: ApiGamesRoute,
+  ApiModerateRoute: ApiModerateRoute,
+  ApiReportRoute: ApiReportRoute,
   GameIdRoute: GameIdRoute,
+  PlayerAddressRoute: PlayerAddressRoute,
+  ApiCoverKeyRoute: ApiCoverKeyRoute,
   ApiScoreCosignRoute: ApiScoreCosignRoute,
   ApiScoreSessionRoute: ApiScoreSessionRoute,
 }

@@ -10,8 +10,23 @@ interface KVNamespaceListResult {
 interface KVNamespace {
   get(key: string): Promise<string | null>;
   get<T>(key: string, type: "json"): Promise<T | null>;
-  put(key: string, value: string): Promise<void>;
+  get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
+  getWithMetadata<M>(
+    key: string,
+    type: "arrayBuffer",
+  ): Promise<{ value: ArrayBuffer | null; metadata: M | null }>;
+  put(
+    key: string,
+    value: string | ArrayBuffer | ArrayBufferView,
+    options?: { expirationTtl?: number; metadata?: unknown },
+  ): Promise<void>;
+  delete(key: string): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<KVNamespaceListResult>;
+}
+
+/** Binding de Rate Limiting de Workers (`ratelimits` en wrangler.jsonc). */
+interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 declare module "cloudflare:workers" {

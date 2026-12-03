@@ -13,7 +13,7 @@ import friendbot from "@/assets/friendbot-frenzy.jpg";
 import anchor from "@/assets/anchor-wars.jpg";
 import chess from "@/assets/horizon-chess.jpg";
 import { type WalletInfo } from "@/services/stellarAdapter";
-import { fromStroops, readGame, readLeaderboard } from "@/services/arcadeContract";
+import { fromStroops, readGame, readLeaderboard, readSeason } from "@/services/arcadeContract";
 import { isOnchainEnabled } from "@/lib/stellar";
 import { listPublishedGames, type StoredGameMeta } from "@/services/gamesApi";
 
@@ -44,6 +44,8 @@ export interface OnchainState {
   /** Si existe, los puntajes necesitan la co-firma de esta cuenta. */
   verifier: string | undefined;
   leaderboard: LeaderEntry[];
+  /** Temporada del leaderboard (sube cuando el admin lo reinicia). */
+  season: number;
 }
 
 /** Metadatos del catálogo (no viven on-chain). */
@@ -59,6 +61,8 @@ export interface GameMeta {
   buildUrl?: string | undefined;
   /** Contrato Soroban propio del juego (opcional, lo indica el creador). */
   contractId?: string | undefined;
+  /** Solo juegos publicados por la comunidad (metadatos en KV). */
+  community?: { creator: string; hidden: boolean; reports: number; coverUrl: string } | undefined;
 }
 
 export interface Game extends GameMeta {
@@ -123,6 +127,9 @@ const CATALOG: GameMeta[] = [
   },
 ];
 
+/** Metadatos del catálogo curado (para el `<head>` de cada juego, también en SSR). */
+export const catalogMeta = (id: string): GameMeta | undefined => CATALOG.find((m) => m.id === id);
+
 /** Metadatos guardados en KV (`/api/games`) → forma del catálogo. */
 export const fromStored = (m: StoredGameMeta): GameMeta => ({
   id: m.id,
@@ -134,12 +141,18 @@ export const fromStored = (m: StoredGameMeta): GameMeta => ({
   controls: [],
   buildUrl: m.buildUrl,
   contractId: m.contractId,
+  community: {
+    creator: m.creator,
+    hidden: m.hidden ?? false,
+    reports: m.reports ?? 0,
+    coverUrl: m.coverUrl ?? "",
+  },
 });
 
 /** Lee del contrato el estado de un juego y su leaderboard. */
 export async function loadOnchainState(id: string): Promise<OnchainState | null> {
   if (!isOnchainEnabled()) return null;
-  const [g, board] = await Promise.all([readGame(id), readLeaderboard(id)]);
+  const [g, board, season] = await Promise.all([readGame(id), readLeaderboard(id), readSeason(id)]);
   if (!g) return null;
   return {
     creator: g.creator,
@@ -148,6 +161,7 @@ export async function loadOnchainState(id: string): Promise<OnchainState | null>
     tipsXlm: fromStroops(g.tips),
     verifier: g.verifier ?? undefined,
     leaderboard: board.map((e) => ({ player: e.player, score: Number(e.score), ledger: e.ledger })),
+    season,
   };
 }
 
@@ -163,7 +177,10 @@ export function matchesCategory(g: Game, cat: Category): boolean {
 }
 
 interface Ctx {
+  /** Juegos visibles (los ocultos por moderación solo los ve el admin). */
   games: Game[];
+  /** Admin del contrato arcade (modera juegos de la comunidad). */
+  admin: string | undefined;
   wallet: WalletInfo | null;
   setWallet: (w: WalletInfo | null) => void;
   /** Agrega (o reemplaza) un juego en la lista y lee su estado on-chain. */
@@ -185,6 +202,7 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
   );
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [admin, setAdmin] = useState<string | undefined>();
 
   const setChain = useCallback((id: string, chain: Game["chain"]) => {
     setGames((p) => p.map((x) => (x.id === id ? { ...x, chain } : x)));
@@ -204,7 +222,11 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
 
   const addGame = useCallback(
     (meta: GameMeta) => {
-      setGames((p) => [{ ...meta, chain: undefined }, ...p.filter((x) => x.id !== meta.id)]);
+      setGames((p) =>
+        p.some((x) => x.id === meta.id)
+          ? p.map((x) => (x.id === meta.id ? { ...meta, chain: x.chain } : x))
+          : [{ ...meta, chain: undefined }, ...p],
+      );
       void refreshGame(meta.id);
     },
     [refreshGame],
@@ -214,7 +236,8 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
     CATALOG.forEach((m) => void refreshGame(m.id));
     // Juegos publicados por la comunidad (metadatos en Cloudflare KV).
     listPublishedGames()
-      .then((stored) => {
+      .then(({ games: stored, admin }) => {
+        setAdmin(admin);
         const known = new Set(CATALOG.map((m) => m.id));
         stored
           .filter((m) => !known.has(m.id))
@@ -224,9 +247,23 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
       .catch((e: unknown) => console.warn("No se pudieron leer los juegos publicados", e));
   }, [refreshGame, addGame]);
 
+  const isAdmin = !!admin && wallet?.address === admin;
+  const visible = useMemo(
+    () => (isAdmin ? games : games.filter((g) => !g.community?.hidden)),
+    [games, isAdmin],
+  );
   const value = useMemo(
-    () => ({ games, wallet, setWallet, addGame, refreshGame, uploadOpen, setUploadOpen }),
-    [games, wallet, addGame, refreshGame, uploadOpen],
+    () => ({
+      games: visible,
+      admin,
+      wallet,
+      setWallet,
+      addGame,
+      refreshGame,
+      uploadOpen,
+      setUploadOpen,
+    }),
+    [visible, admin, wallet, addGame, refreshGame, uploadOpen],
   );
   return <ArcadeContext.Provider value={value}>{children}</ArcadeContext.Provider>;
 }

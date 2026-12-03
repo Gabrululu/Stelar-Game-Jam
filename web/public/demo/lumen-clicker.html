@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lumen Clicker · demo del Arcade SDK</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #141414;
+        color: #f7f3e8;
+        font-family: ui-monospace, Consolas, monospace;
+      }
+      main {
+        height: 100%;
+        display: grid;
+        place-items: center;
+        text-align: center;
+      }
+      button {
+        font: inherit;
+        font-size: 20px;
+        padding: 14px 28px;
+        border: 3px solid #f7f3e8;
+        border-radius: 999px;
+        background: #f2d61a;
+        color: #141414;
+        cursor: pointer;
+      }
+      #star {
+        width: 140px;
+        height: 140px;
+        border-radius: 50%;
+        font-size: 64px;
+        padding: 0;
+      }
+      .hint {
+        opacity: 0.7;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>Lumen Clicker</h1>
+        <p class="hint">Demo del Arcade SDK: 15 segundos, un punto por clic.</p>
+        <p id="state" class="hint">Pulsa empezar.</p>
+        <p><button id="star" disabled>✦</button></p>
+        <p id="score">0 pts</p>
+        <p><button id="start">Empezar</button></p>
+      </div>
+    </main>
+    <script src="/arcade-sdk.js"></script>
+    <script>
+      var score = 0;
+      var timer = null;
+      var $ = function (id) {
+        return document.getElementById(id);
+      };
+      ArcadeHub.ready();
+      ArcadeHub.onSession(function (s) {
+        $("state").textContent = "Partida verificada abierta para " + s.player.slice(0, 6) + "…";
+      });
+      $("star").onclick = function () {
+        score += 1;
+        $("score").textContent = score + " pts";
+      };
+      $("start").onclick = function () {
+        score = 0;
+        $("score").textContent = "0 pts";
+        $("star").disabled = false;
+        $("start").disabled = true;
+        var left = 15;
+        $("state").textContent = left + " s";
+        clearInterval(timer);
+        timer = setInterval(function () {
+          left -= 1;
+          $("state").textContent = left + " s";
+          if (left <= 0) {
+            clearInterval(timer);
+            $("star").disabled = true;
+            $("start").disabled = false;
+            $("state").textContent = "¡Tiempo! Envía tu puntaje desde la barra del hub.";
+            ArcadeHub.submitScore(score);
+          }
+        }, 1000);
+      };
+    </script>
+  </body>
+</html>

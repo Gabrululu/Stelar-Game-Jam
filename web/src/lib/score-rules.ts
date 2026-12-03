@@ -21,7 +21,8 @@ export const DEFAULT_RULE: ScoreRule = {
 };
 
 const RULES: Record<string, Partial<ScoreRule>> = {
-  "lumen-runner": { maxPerSecond: 20_000, maxScore: 2_000_000 },
+  // Lumen Runner: el puntaje lo recalcula el verifier con el replay; esta regla solo acota.
+  "lumen-runner": { minSeconds: 1, maxPerSecond: 400, maxScore: 1_000_000 },
   "soroban-tactics": { minSeconds: 10, maxPerSecond: 50, maxScore: 10_000 },
   "friendbot-frenzy": { maxPerSecond: 500, maxScore: 50_000 },
   "anchor-wars": { maxPerSecond: 30, maxScore: 5_000 },

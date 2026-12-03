@@ -40,6 +40,8 @@ interface ArcadeMethods {
   submit_score(args: { player: string; id: string; score: bigint }): Tx<number | undefined>;
   leaderboard(args: { id: string }): Tx<OnchainEntry[]>;
   best_score(args: { id: string; player: string }): Tx<bigint | undefined>;
+  season(args: { id: string }): Tx<number>;
+  reset_board(args: { id: string }): Tx<number>;
   tip(args: { from: string; id: string; amount: bigint }): Tx<bigint>;
 }
 
@@ -114,16 +116,36 @@ export async function readGame(id: string): Promise<OnchainGame | null> {
   }
 }
 
+/** Temporada actual del leaderboard (0 si el contrato aún no tiene temporadas). */
+export async function readSeason(id: string): Promise<number> {
+  try {
+    return Number((await (await client()).season({ id })).result ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** Solo el admin del contrato: empieza una temporada nueva del leaderboard. */
+export async function resetBoardOnchain(admin: string, id: string) {
+  return send(await (await client(admin)).reset_board({ id }));
+}
+
+/** Mejor puntaje de la temporada actual de un jugador en un juego (o `null` si nunca jugó). */
+export async function readBestScore(id: string, player: string): Promise<number | null> {
+  const best = (await (await client()).best_score({ id, player })).result;
+  return best === undefined || best === null ? null : Number(best);
+}
+
 export async function readLeaderboard(id: string): Promise<OnchainEntry[]> {
   return (await (await client()).leaderboard({ id })).result ?? [];
 }
 
 // ----- Escrituras (firma la wallet) -----------------------------------------------
 
-export async function registerGame(creator: string, id: string, feeXlm: number) {
+export async function registerGame(creator: string, id: string, feeXlm: number, verifier?: string) {
   const tx = await (
     await client(creator)
-  ).register_game({ creator, id, fee: toStroops(feeXlm), verifier: undefined });
+  ).register_game({ creator, id, fee: toStroops(feeXlm), verifier });
   return send(tx);
 }
 
@@ -132,6 +154,8 @@ export async function registerGame(creator: string, id: string, feeXlm: number) 
 export interface ScoreSession {
   token: string;
   startedAt: number;
+  /** Semilla de la partida (juegos con replay, p. ej. Lumen Runner). */
+  seed: number;
   rule: import("@/lib/score-rules").ScoreRule;
   verifier: string;
 }
@@ -161,6 +185,7 @@ export async function submitScoreOnchain(
   id: string,
   score: number,
   sessionToken?: string,
+  replay?: unknown,
 ) {
   const c = await client(player);
   let tx = await c.submit_score({ player, id, score: BigInt(Math.max(0, Math.floor(score))) });
@@ -170,6 +195,7 @@ export async function submitScoreOnchain(
     const { tx: cosigned } = await postJson<{ tx: string }>("/api/score/cosign", {
       token: sessionToken,
       tx: tx.toJSON(),
+      replay,
     });
     tx = c.txFromJSON<number | undefined>(cosigned);
   }

@@ -8,6 +8,11 @@
  *
  * Se valida la entrada de auth y no solo la operación: la firma viaja dentro de esa entrada,
  * así que es lo único que un tramposo podría reutilizar en otra transacción.
+ *
+ * - Juegos con replay (`src/games/replay.ts`): el puntaje se recalcula con la semilla de la
+ *   sesión y las entradas del jugador; debe coincidir exactamente.
+ * - Resto: reglas de plausibilidad (`score-rules.ts`).
+ * - Cada sesión co-firma un solo puntaje (marca en KV `session:<nonce>`).
  */
 import {
   Address,
@@ -20,35 +25,20 @@ import {
 } from "@stellar/stellar-sdk";
 import { stellarConfig } from "@/lib/stellar";
 import { maxAllowedScore, ruleFor } from "@/lib/score-rules";
+import { REPLAY_GAMES } from "@/games/replay";
+import {
+  HttpError,
+  gamesKv,
+  handle as baseHandle,
+  rateLimit,
+  readJson,
+} from "@/lib/server/runtime.server";
 
 /** La firma del verifier vence a los ~5 min (ledgers de ~5 s). */
 const AUTH_TTL_LEDGERS = 60;
 const MAX_ID_LEN = 64;
 
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-
-async function handle(fn: () => Promise<unknown>): Promise<Response> {
-  try {
-    return json(await fn());
-  } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, e.status);
-    console.error(e);
-    return json({ error: "Error interno del verifier" }, 500);
-  }
-}
+const handle = (fn: () => Promise<unknown>) => baseHandle(fn, "Error interno del verifier");
 
 // ----- Configuración ------------------------------------------------------------
 
@@ -87,6 +77,7 @@ interface Session {
   p: string; // player
   t: number; // inicio (ms)
   n: string; // nonce
+  s: number; // semilla (juegos con replay)
 }
 
 const enc = new TextEncoder();
@@ -153,7 +144,7 @@ function verifierEntry(
   return mine[0]!;
 }
 
-function checkInvocation(entry: xdr.SorobanAuthorizationEntry, s: Session) {
+function checkInvocation(entry: xdr.SorobanAuthorizationEntry, s: Session, replay: unknown) {
   const root = entry.rootInvocation;
   if (root.subInvocations.length > 0) throw new HttpError(403, "Invocación no permitida");
   const fn = root.function;
@@ -180,6 +171,29 @@ function checkInvocation(entry: xdr.SorobanAuthorizationEntry, s: Session) {
   const rule = ruleFor(s.g);
   if (elapsed > rule.maxSeconds)
     throw new HttpError(403, "La sesión de juego venció; empieza otra partida");
+
+  const replayGame = REPLAY_GAMES[s.g];
+  if (replayGame) {
+    let r: unknown;
+    try {
+      r = replayGame.check(replay, rule.maxSeconds * replayGame.ticksPerSecond);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    const result = replayGame.score(s.s, r as never);
+    // No se puede haber jugado más rápido que el tiempo real (2 s de margen de red).
+    if (result.ticks / replayGame.ticksPerSecond > elapsed + 2) {
+      throw new HttpError(403, "La partida dura más que la sesión: replay no válido");
+    }
+    if (typeof score !== "bigint" || score !== BigInt(result.score)) {
+      throw new HttpError(
+        403,
+        `El puntaje no coincide con la partida: el replay da ${result.score.toLocaleString("en-US")}`,
+      );
+    }
+    return { player, gameId, score: result.score, max: result.score };
+  }
+
   if (elapsed < rule.minSeconds) {
     throw new HttpError(403, `Partida demasiado corta (mínimo ${rule.minSeconds} s)`);
   }
@@ -195,16 +209,16 @@ function checkInvocation(entry: xdr.SorobanAuthorizationEntry, s: Session) {
 
 // ----- Handlers -------------------------------------------------------------------
 
-async function readJson(request: Request): Promise<Record<string, unknown>> {
-  try {
-    return (await request.json()) as Record<string, unknown>;
-  } catch {
-    throw new HttpError(400, "Cuerpo JSON inválido");
-  }
+const SESSION_PREFIX = "session:";
+const sessionUsed = async (n: string) => (await gamesKv().get(SESSION_PREFIX + n)) !== null;
+
+export function handleVerifierInfo(): Promise<Response> {
+  return handle(async () => ({ verifier: verifierKeypair().publicKey() }));
 }
 
 export function handleSession(request: Request): Promise<Response> {
   return handle(async () => {
+    await rateLimit(request, "score");
     const verifier = verifierKeypair().publicKey();
     const { gameId, player } = await readJson(request);
     if (typeof gameId !== "string" || gameId.length === 0 || gameId.length > MAX_ID_LEN) {
@@ -212,10 +226,18 @@ export function handleSession(request: Request): Promise<Response> {
     }
     if (typeof player !== "string" || !/^G[A-Z2-7]{55}$/.test(player))
       throw new HttpError(400, "player inválido");
-    const session: Session = { g: gameId, p: player, t: Date.now(), n: crypto.randomUUID() };
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]! | 0;
+    const session: Session = {
+      g: gameId,
+      p: player,
+      t: Date.now(),
+      n: crypto.randomUUID(),
+      s: seed,
+    };
     return {
       token: await signSession(session),
       startedAt: session.t,
+      seed,
       rule: ruleFor(gameId),
       verifier,
     };
@@ -224,10 +246,14 @@ export function handleSession(request: Request): Promise<Response> {
 
 export function handleCosign(request: Request): Promise<Response> {
   return handle(async () => {
+    await rateLimit(request, "score");
     const kp = verifierKeypair();
     const verifier = kp.publicKey();
-    const { token, tx: txJson } = await readJson(request);
+    const { token, tx: txJson, replay } = await readJson(request);
     const session = await readSession(token);
+    if (await sessionUsed(session.n)) {
+      throw new HttpError(409, "Esta partida ya envió su puntaje; empieza otra");
+    }
     if (typeof txJson !== "string" || txJson.length > 20_000)
       throw new HttpError(400, "Transacción inválida");
 
@@ -245,6 +271,7 @@ export function handleCosign(request: Request): Promise<Response> {
     const checked = checkInvocation(
       verifierEntry(op as Operation.InvokeHostFunction, verifier),
       session,
+      replay,
     );
 
     const latest = await new rpc.Server(stellarConfig.rpcUrl).getLatestLedger();
@@ -252,6 +279,11 @@ export function handleCosign(request: Request): Promise<Response> {
       address: verifier,
       expiration: latest.sequence + AUTH_TTL_LEDGERS,
       signAuthEntry: contract.basicNodeSigner(kp, stellarConfig.networkPassphrase).signAuthEntry,
+    });
+    // Un solo puntaje por sesión. KV no es atómico: dos peticiones simultáneas podrían pasar,
+    // pero el contrato solo guarda el mejor puntaje por jugador, así que no da ventaja.
+    await gamesKv().put(SESSION_PREFIX + session.n, String(checked.score), {
+      expirationTtl: Math.max(60, ruleFor(session.g).maxSeconds + 600),
     });
     return { tx: tx.toJSON(), score: checked.score, max: checked.max };
   });

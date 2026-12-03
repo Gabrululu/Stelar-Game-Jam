@@ -11,6 +11,8 @@ import { isOnchainEnabled, stellarConfig, txUrl } from "@/lib/stellar";
 import { loadKit } from "./walletKit";
 import {
   describeContractError,
+  readBestScore,
+  resetBoardOnchain,
   registerGame,
   startScoreSession,
   submitScoreOnchain,
@@ -119,20 +121,25 @@ export async function submitScore(
   player: string,
   score: number,
   sessionToken?: string,
+  replay?: unknown,
 ): Promise<{ hash: string; rank: number | undefined }> {
   requireContract();
   try {
-    const { hash, result } = await submitScoreOnchain(player, gameId, score, sessionToken);
+    const { hash, result } = await submitScoreOnchain(player, gameId, score, sessionToken, replay);
     return { hash, rank: result ?? undefined };
   } catch (e) {
     throw new Error(describeContractError(e));
   }
 }
 
-/** Registra un juego en el contrato. La wallet conectada debe ser la del creador (firma). */
+/**
+ * Registra un juego en el contrato. La wallet conectada debe ser la del creador (firma).
+ * Con `verifier`, los puntajes exigen la co-firma del verifier del hub (anti-trampa).
+ */
 export async function publishGame(
   input: PublishGameInput,
   connected: string | undefined,
+  verifier?: string,
 ): Promise<{ id: string; hash: string }> {
   requireContract();
   if (!connected) throw new Error("Conecta tu wallet para publicar");
@@ -148,8 +155,34 @@ export async function publishGame(
     .slice(0, 56);
   const id = `${slug || "juego"}-${Math.random().toString(36).slice(2, 6)}`;
   try {
-    const { hash } = await registerGame(input.creatorAddress, id, input.feeXlm);
+    const { hash } = await registerGame(input.creatorAddress, id, input.feeXlm, verifier);
     return { id, hash };
+  } catch (e) {
+    throw new Error(describeContractError(e));
+  }
+}
+
+/** Mejor puntaje del jugador en cada juego (lecturas en paralelo, sin firma). */
+export async function playerBestScores(
+  player: string,
+  gameIds: string[],
+): Promise<Record<string, number | null>> {
+  requireContract();
+  const entries = await Promise.all(
+    gameIds.map(async (id) => [id, await readBestScore(id, player).catch(() => null)] as const),
+  );
+  return Object.fromEntries(entries);
+}
+
+/** Reinicia el leaderboard (temporada nueva). Firma la wallet del admin del contrato. */
+export async function resetLeaderboard(
+  admin: string,
+  gameId: string,
+): Promise<{ hash: string; season: number }> {
+  requireContract();
+  try {
+    const { hash, result } = await resetBoardOnchain(admin, gameId);
+    return { hash, season: Number(result) };
   } catch (e) {
     throw new Error(describeContractError(e));
   }

@@ -1,7 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Coins, ExternalLink, Gamepad2, Loader2, Trophy, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  Coins,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Flag,
+  Loader2,
+  Pencil,
+  RotateCcw,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -13,54 +24,51 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatFee, onchain, useArcade } from "@/lib/arcade-store";
+import { catalogMeta, fromStored, onchain, useArcade } from "@/lib/arcade-store";
+import { OG_IMAGE, SITE_NAME, SITE_URL } from "@/lib/site";
 import { GlowBadge } from "@/components/arcade/GameCard";
-import {
-  EXPLORER_TX,
-  getBalance,
-  startVerifiedPlay,
-  submitScore,
-  tipGame,
-  truncateAddress,
-  type ScoreSession,
-} from "@/services/stellarAdapter";
+import { EditGameDialog } from "@/components/arcade/UploadGameDialog";
+import { IframePlayer } from "@/components/arcade/play/IframePlayer";
+import { LumenRunnerPlayer } from "@/components/arcade/play/LumenRunnerPlayer";
+import { TestPlayer } from "@/components/arcade/play/TestPlayer";
+import { EXPLORER_TX, resetLeaderboard, tipGame, truncateAddress } from "@/services/stellarAdapter";
+import { moderateGame, reportGame } from "@/services/gamesApi";
 import { accountUrl, isOnchainEnabled, stellarConfig } from "@/lib/stellar";
-import { maxAllowedScore, ruleFor } from "@/lib/score-rules";
 
 export const Route = createFileRoute("/game/$id")({
-  head: () => ({
-    meta: [
-      { title: "Game Player — Stellar Arcade Hub" },
-      {
-        name: "description",
-        content: "Juega, compite en el leaderboard on-chain y da propinas en XLM de Testnet.",
-      },
-      { property: "og:title", content: "Game Player — Stellar Arcade Hub" },
-      { property: "og:description", content: "Leaderboards verificables en Stellar Testnet." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: ({ params }) => {
+    const meta = catalogMeta(params.id);
+    const title = meta ? `${meta.title} — ${SITE_NAME}` : `Juego — ${SITE_NAME}`;
+    const description =
+      meta?.description ??
+      "Juega, compite en el leaderboard on-chain y da propinas en XLM de Testnet.";
+    const image = meta ? new URL(meta.cover, SITE_URL).toString() : OG_IMAGE;
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:url", content: `${SITE_URL}/game/${params.id}` },
+        { property: "og:image", content: image },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: image },
+      ],
+    };
+  },
   component: GamePage,
 });
 
 function GamePage() {
   const { id } = Route.useParams();
-  const { games, wallet, setWallet, refreshGame } = useArcade();
+  const { games, wallet, setWallet, refreshGame, admin, addGame } = useArcade();
   const game = games.find((g) => g.id === id);
   const [tipOpen, setTipOpen] = useState(false);
   const [amount, setAmount] = useState("5");
   const [busy, setBusy] = useState(false);
-  const [scoring, setScoring] = useState(false);
-  /** Partida vigilada por el verifier en curso (juegos con verifier on-chain). */
-  const [session, setSession] = useState<ScoreSession | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!session) return;
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, [session]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [moderating, setModerating] = useState(false);
 
   // Datos frescos al abrir la página (el catálogo puede haberse cargado hace rato).
   useEffect(() => {
@@ -90,12 +98,6 @@ function GamePage() {
             : "Contrato arcade sin configurar (VITE_ARCADE_CONTRACT_ID)"
           : null;
 
-  const refreshBalance = async () => {
-    if (!wallet) return;
-    const { balance, funded } = await getBalance(wallet.address);
-    setWallet({ ...wallet, balance, funded });
-  };
-
   const sendTip = async () => {
     if (!wallet) {
       toast.error("Conecta tu wallet primero");
@@ -119,56 +121,51 @@ function GamePage() {
     }
   };
 
-  const verified = Boolean(state?.verifier);
-  const elapsed = session ? Math.max(0, (now - session.startedAt) / 1000) : 0;
-  const maxNow = session ? maxAllowedScore(session.rule, elapsed) : 0;
+  const community = game.community;
+  const isCreator = !!community && wallet?.address === community.creator;
+  const isAdmin = !!admin && wallet?.address === admin;
 
-  const startVerified = async () => {
-    if (!wallet) {
-      toast.error("Conecta tu wallet para jugar");
-      return;
-    }
-    setScoring(true);
+  const moderate = async (action: "hide" | "unhide") => {
+    if (!admin) return;
+    setModerating(true);
     try {
-      const s = await startVerifiedPlay(game.id, wallet.address);
-      setNow(Date.now());
-      setSession(s);
+      addGame(fromStored(await moderateGame(admin, game.id, action)));
+      toast.success(action === "hide" ? "Juego oculto del catálogo" : "Juego visible otra vez");
     } catch (e) {
-      toast.error((e as Error)?.message || "No se pudo abrir la partida");
+      toast.error((e as Error).message);
     } finally {
-      setScoring(false);
+      setModerating(false);
     }
   };
 
-  /**
-   * Partida de prueba: ningún juego tiene build todavía, así que el puntaje se genera aquí.
-   * Todo lo demás es real: sesión del verifier, co-firma, firma de la wallet y contrato.
-   */
-  const playTest = async () => {
-    if (!wallet) {
-      toast.error("Conecta tu wallet para registrar tu puntaje");
+  const resetBoard = async () => {
+    if (!admin) return;
+    if (
+      !window.confirm(
+        `¿Reiniciar el leaderboard de ${game.title}? El top y los récords empiezan de cero (temporada nueva).`,
+      )
+    )
       return;
-    }
-    if (!state) return;
-    if (verified && !session) return startVerified();
-    setScoring(true);
-    const score = session
-      ? Math.floor(maxNow * (0.4 + Math.random() * 0.55))
-      : Math.floor(ruleFor(game.id).maxScore * (0.05 + Math.random() * 0.25));
+    setModerating(true);
     try {
-      const res = await submitScore(game.id, wallet.address, score, session?.token);
-      setSession(null);
-      await Promise.all([refreshGame(game.id), refreshBalance()]);
-      toast.success(`Puntaje ${score.toLocaleString("en-US")} registrado on-chain`, {
-        description: res.rank
-          ? `Puesto #${res.rank} del top`
-          : "No entró al top 10 (o no superó tu récord)",
-        action: { label: "Ver tx", onClick: () => window.open(EXPLORER_TX(res.hash), "_blank") },
+      const { season, hash } = await resetLeaderboard(admin, game.id);
+      await refreshGame(game.id);
+      toast.success(`Leaderboard reiniciado: temporada ${season}`, {
+        action: { label: "Ver tx", onClick: () => window.open(EXPLORER_TX(hash), "_blank") },
       });
     } catch (e) {
-      toast.error((e as Error)?.message || "No se pudo registrar el puntaje");
+      toast.error((e as Error).message);
     } finally {
-      setScoring(false);
+      setModerating(false);
+    }
+  };
+
+  const report = async () => {
+    try {
+      await reportGame(game.id);
+      toast.success("Gracias: el admin revisará el reporte");
+    } catch (e) {
+      toast.error((e as Error).message);
     }
   };
 
@@ -186,69 +183,12 @@ function GamePage() {
         animate={{ opacity: 1, scale: 1 }}
         className="relative aspect-video overflow-hidden rounded-2xl border-2 border-foreground bg-primary shadow-hard-lg"
       >
-        {game.buildUrl ? (
-          <iframe
-            src={game.buildUrl}
-            title={game.title}
-            sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-            className="h-full w-full"
-          />
+        {game.id === "lumen-runner" ? (
+          <LumenRunnerPlayer game={game} />
+        ) : game.buildUrl ? (
+          <IframePlayer game={game} />
         ) : (
-          <div className="relative grid h-full place-items-center dot-bg">
-            <img
-              src={game.cover}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover opacity-30 blur-sm"
-            />
-            <div className="relative flex flex-col items-center gap-4 text-center">
-              <motion.div
-                animate={{ rotate: [0, 8, -8, 0] }}
-                transition={{ repeat: Infinity, duration: 3 }}
-              >
-                <Gamepad2 className="h-16 w-16 text-gold" />
-              </motion.div>
-              <h2 className="text-4xl font-semibold text-primary-foreground">{game.title}</h2>
-              <p className="font-mono text-sm text-primary-foreground/70">
-                {state
-                  ? `Partida de prueba (puntaje generado hasta que el juego tenga build) · ${formatFee(state.feeXlm)} por partida`
-                  : chainStatus}
-              </p>
-              {session ? (
-                <>
-                  <p className="font-mono text-sm text-primary-foreground">
-                    Partida verificada en curso · {Math.floor(elapsed)} s · máx{" "}
-                    {maxNow.toLocaleString("en-US")} pts
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={playTest}
-                      disabled={scoring || elapsed < session.rule.minSeconds}
-                      size="lg"
-                      variant="stellar"
-                    >
-                      {scoring ? <Loader2 className="animate-spin" /> : <Trophy />}{" "}
-                      {elapsed < session.rule.minSeconds
-                        ? `Juega al menos ${session.rule.minSeconds} s`
-                        : "Terminar y enviar puntaje"}
-                    </Button>
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      onClick={() => setSession(null)}
-                      disabled={scoring}
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <Button onClick={playTest} disabled={scoring || !state} size="lg" variant="stellar">
-                  {scoring ? <Loader2 className="animate-spin" /> : <Trophy />}{" "}
-                  {verified ? "Empezar partida verificada" : "Jugar partida de prueba"}
-                </Button>
-              )}
-            </div>
-          </div>
+          <TestPlayer game={game} chainStatus={chainStatus} />
         )}
       </motion.div>
 
@@ -257,6 +197,8 @@ function GamePage() {
           <h1 className="text-4xl font-semibold">{game.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <GlowBadge>Testnet Ready</GlowBadge>
+            {community?.hidden && <GlowBadge tone="accent">Oculto por moderación</GlowBadge>}
+            {game.id === "lumen-runner" && <GlowBadge tone="gold">Replay verificado</GlowBadge>}
             {state && <GlowBadge tone="accent">Registrado on-chain</GlowBadge>}
             {state?.verifier && <GlowBadge tone="gold">Anti-trampa</GlowBadge>}
             {game.contractId && <GlowBadge tone="accent">Soroban Powered</GlowBadge>}
@@ -272,9 +214,37 @@ function GamePage() {
             )}
           </div>
         </div>
-        <Button onClick={() => setTipOpen(true)} variant="stellar" disabled={!state}>
-          <Coins /> Tip Developer in Testnet XLM
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {isCreator && (
+            <Button variant="outline" onClick={() => setEditOpen(true)}>
+              <Pencil /> Editar
+            </Button>
+          )}
+          {isAdmin && community && (
+            <Button
+              variant="outline"
+              disabled={moderating}
+              onClick={() => moderate(community.hidden ? "unhide" : "hide")}
+            >
+              {moderating ? (
+                <Loader2 className="animate-spin" />
+              ) : community.hidden ? (
+                <Eye />
+              ) : (
+                <EyeOff />
+              )}
+              {community.hidden ? "Mostrar" : "Ocultar"} ({community.reports} reportes)
+            </Button>
+          )}
+          {community && !isCreator && !isAdmin && (
+            <Button variant="ghost" onClick={report} title="Reportar contenido inapropiado">
+              <Flag /> Reportar
+            </Button>
+          )}
+          <Button onClick={() => setTipOpen(true)} variant="stellar" disabled={!state}>
+            <Coins /> Tip Developer in Testnet XLM
+          </Button>
+        </div>
       </div>
 
       <Tabs defaultValue="leaderboard" className="mt-6">
@@ -289,6 +259,9 @@ function GamePage() {
             <p className="text-muted-foreground">{game.description}</p>
           </TabsContent>
           <TabsContent value="controls">
+            {game.controls.length === 0 && (
+              <p className="text-muted-foreground">El creador no indicó controles.</p>
+            )}
             <ul className="grid gap-2 sm:grid-cols-3">
               {game.controls.map((c) => (
                 <li
@@ -328,6 +301,18 @@ function GamePage() {
             )}
           </TabsContent>
           <TabsContent value="leaderboard">
+            {state && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-xs text-muted-foreground">
+                  Temporada {state.season} · top 10 on-chain
+                </span>
+                {isAdmin && (
+                  <Button size="sm" variant="outline" onClick={resetBoard} disabled={moderating}>
+                    <RotateCcw /> Reiniciar leaderboard (admin)
+                  </Button>
+                )}
+              </div>
+            )}
             {!state ? (
               <p className="text-muted-foreground">{chainStatus}</p>
             ) : state.leaderboard.length === 0 ? (
@@ -360,7 +345,15 @@ function GamePage() {
                             #{i + 1}
                           </span>
                         </td>
-                        <td className="py-2 font-mono">{truncateAddress(e.player, 4, 4)}</td>
+                        <td className="py-2 font-mono">
+                          <Link
+                            to="/player/$address"
+                            params={{ address: e.player }}
+                            className="underline decoration-dotted underline-offset-4"
+                          >
+                            {truncateAddress(e.player, 4, 4)}
+                          </Link>
+                        </td>
                         <td className="py-2 text-right font-semibold">
                           {e.score.toLocaleString("en-US")}
                         </td>
@@ -383,6 +376,8 @@ function GamePage() {
           </TabsContent>
         </div>
       </Tabs>
+
+      {community && <EditGameDialog game={game} open={editOpen} onOpenChange={setEditOpen} />}
 
       <Dialog open={tipOpen} onOpenChange={setTipOpen}>
         <DialogContent>

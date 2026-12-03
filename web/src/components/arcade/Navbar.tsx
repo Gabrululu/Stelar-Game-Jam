@@ -91,14 +91,19 @@ export function Navbar() {
           )}
           {wallet ? (
             <div className="flex items-center gap-2 rounded-full border-2 border-foreground bg-card py-1 pl-4 pr-1 shadow-hard">
-              <div className="text-right leading-tight">
+              <Link
+                to="/player/$address"
+                params={{ address: wallet.address }}
+                title="Ver mi perfil"
+                className="text-right leading-tight hover:underline"
+              >
                 <div className="font-mono text-xs text-muted-foreground">
                   {truncateAddress(wallet.address)}
                 </div>
                 <div className="text-xs font-bold text-foreground">
                   {wallet.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })} XLM
                 </div>
-              </div>
+              </Link>
               <Button
                 size="icon"
                 variant="ghost"
