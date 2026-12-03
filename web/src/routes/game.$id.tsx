@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { catalogMeta, fromStored, onchain, useArcade } from "@/lib/arcade-store";
+import { catalogMeta, fromStored, onchain, useArcade, type Game } from "@/lib/arcade-store";
+import { fetchStoredGame } from "@/lib/games/games.functions";
 import { OG_IMAGE, SITE_NAME, SITE_URL } from "@/lib/site";
 import { GlowBadge } from "@/components/arcade/GameCard";
 import { EditGameDialog } from "@/components/arcade/UploadGameDialog";
@@ -36,13 +37,24 @@ import { moderateGame, reportGame } from "@/services/gamesApi";
 import { accountUrl, isOnchainEnabled, stellarConfig } from "@/lib/stellar";
 
 export const Route = createFileRoute("/game/$id")({
-  head: ({ params }) => {
-    const meta = catalogMeta(params.id);
+  // Juegos de la comunidad: sus metadatos viven en KV, así que se leen en el servidor
+  // para que el SSR no muestre "Juego no encontrado" y el OG tenga título y portada.
+  loader: async ({ params }) => ({
+    stored: catalogMeta(params.id)
+      ? null
+      : await fetchStoredGame({ data: params.id }).catch(() => null),
+  }),
+  head: ({ params, loaderData }) => {
+    const stored = loaderData?.stored;
+    const meta =
+      catalogMeta(params.id) ?? (stored && !stored.hidden ? fromStored(stored) : undefined);
     const title = meta ? `${meta.title} — ${SITE_NAME}` : `Juego — ${SITE_NAME}`;
     const description =
       meta?.description ??
       "Juega, compite en el leaderboard on-chain y da propinas en XLM de Testnet.";
-    const image = meta ? new URL(meta.cover, SITE_URL).toString() : OG_IMAGE;
+    // Un juego de la comunidad sin portada usa la imagen general del sitio.
+    const cover = meta?.community ? meta.community.coverUrl : meta?.cover;
+    const image = cover ? new URL(cover, SITE_URL).toString() : OG_IMAGE;
     return {
       meta: [
         { title },
@@ -62,8 +74,14 @@ export const Route = createFileRoute("/game/$id")({
 
 function GamePage() {
   const { id } = Route.useParams();
+  const { stored } = Route.useLoaderData();
   const { games, wallet, setWallet, refreshGame, isAdmin, addGame } = useArcade();
-  const game = games.find((g) => g.id === id);
+  // Mientras el catálogo aún no trae los juegos de KV, se usa lo que leyó el loader.
+  const game: Game | undefined =
+    games.find((g) => g.id === id) ??
+    (stored && (!stored.hidden || isAdmin)
+      ? { ...fromStored(stored), chain: undefined }
+      : undefined);
   const [tipOpen, setTipOpen] = useState(false);
   const [amount, setAmount] = useState("5");
   const [busy, setBusy] = useState(false);

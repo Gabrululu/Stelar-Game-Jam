@@ -229,6 +229,12 @@ function requireContract() {
 
 // ----- Handlers -------------------------------------------------------------------
 
+/** Metadatos de un juego publicado (para el SSR de `/game/$id`), o `null`. */
+export async function getStoredGame(id: string): Promise<StoredGameMeta | null> {
+  if (!/^[a-z0-9-]{1,64}$/.test(id)) return null;
+  return gamesKv().get<StoredGameMeta>(PREFIX + id, "json");
+}
+
 export function handleList(): Promise<Response> {
   return handle(async () => {
     const ns = gamesKv();
