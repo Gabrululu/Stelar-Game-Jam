@@ -92,8 +92,12 @@ const CATALOG: GameMeta[] = [
     tags: ["Turn-Based"],
     cover: tactics,
     description:
-      "Estrategia por turnos donde cada movimiento es una invocación de contrato. Optimiza tu gas o pierde la partida.",
-    controls: ["Click seleccionar unidad", "Click mover/atacar", "E terminar turno"],
+      "Táctica por turnos: defiende la red de 5 oleadas de bugs con un Validador, un Oráculo y un Scout. Cada acción queda en un replay que el hub verifica antes de firmar tu puntaje.",
+    controls: [
+      "Click seleccionar unidad",
+      "Click celda dorada mover / roja atacar",
+      "E terminar turno",
+    ],
   },
   {
     id: "friendbot-frenzy",
@@ -103,17 +107,17 @@ const CATALOG: GameMeta[] = [
     cover: friendbot,
     description:
       "Los Friendbots se volvieron locos y llueven 10,000 XLM de testnet. Atrapa todos los que puedas sin tocar las transacciones fallidas.",
-    controls: ["Mouse mover cesta", "Click power-up"],
+    controls: ["Mouse o ← → mover cesta", "Click o Espacio power-up ×2"],
   },
   {
     id: "anchor-wars",
     title: "Anchor Wars",
     genre: "Multiplayer",
-    tags: ["Multiplayer"],
+    tags: ["Arcade", "Multiplayer"],
     cover: anchor,
     description:
-      "Batallas espaciales multijugador entre anchors rivales. Controla rutas de pago y domina la galaxia de liquidez.",
-    controls: ["WASD pilotar", "Click disparar", "Q escudo"],
+      "Arena espacial: pilota la nave de tu anchor y defiende sus rutas de pago de los piratas de anchors rivales durante 60 s. Compite con otros pilotos en el leaderboard on-chain.",
+    controls: ["WASD / flechas pilotar", "Mouse apuntar · Click o Espacio disparar", "Q escudo"],
   },
   {
     id: "horizon-chess",
@@ -122,8 +126,8 @@ const CATALOG: GameMeta[] = [
     tags: ["Turn-Based", "Multiplayer"],
     cover: chess,
     description:
-      "Ajedrez holográfico sobre el horizonte de Stellar. Cada jugada se cierra en un ledger de 5 segundos.",
-    controls: ["Arrastrar pieza", "R rendirse", "D ofrecer tablas"],
+      "Ajedrez holográfico sobre el horizonte de Stellar contra la IA del hub. Gana rápido para sumar más; el hub reproduce tus jugadas antes de firmar tu puntaje.",
+    controls: ["Click pieza y luego destino", "R rendirse", "D ofrecer tablas"],
   },
 ];
 

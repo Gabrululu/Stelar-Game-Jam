@@ -174,13 +174,14 @@ function checkInvocation(entry: xdr.SorobanAuthorizationEntry, s: Session, repla
 
   const replayGame = REPLAY_GAMES[s.g];
   if (replayGame) {
-    let r: unknown;
+    let result: { score: number; ticks: number };
     try {
-      r = replayGame.check(replay, rule.maxSeconds * replayGame.ticksPerSecond);
+      const r = replayGame.check(replay, rule.maxSeconds * replayGame.ticksPerSecond);
+      // Reproducir también puede fallar (p. ej. una acción ilegal en un juego por turnos).
+      result = replayGame.score(s.s, r as never);
     } catch (e) {
       throw new HttpError(400, (e as Error).message);
     }
-    const result = replayGame.score(s.s, r as never);
     // No se puede haber jugado más rápido que el tiempo real (2 s de margen de red).
     if (result.ticks / replayGame.ticksPerSecond > elapsed + 2) {
       throw new HttpError(403, "La partida dura más que la sesión: replay no válido");

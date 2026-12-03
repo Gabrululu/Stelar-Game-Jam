@@ -23,18 +23,27 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { hasReplay } from "@/games/replay";
 import { catalogMeta, fromStored, onchain, useArcade, type Game } from "@/lib/arcade-store";
 import { fetchStoredGame } from "@/lib/games/games.functions";
 import { OG_IMAGE, SITE_NAME, SITE_URL } from "@/lib/site";
 import { GlowBadge } from "@/components/arcade/GameCard";
 import { EditGameDialog } from "@/components/arcade/UploadGameDialog";
 import { IframePlayer } from "@/components/arcade/play/IframePlayer";
+import { FriendbotFrenzyPlayer } from "@/components/arcade/play/FriendbotFrenzyPlayer";
+import { SorobanTacticsPlayer } from "@/components/arcade/play/SorobanTacticsPlayer";
+import { AnchorWarsPlayer } from "@/components/arcade/play/AnchorWarsPlayer";
+import { HorizonChessPlayer } from "@/components/arcade/play/HorizonChessPlayer";
 import { LumenRunnerPlayer } from "@/components/arcade/play/LumenRunnerPlayer";
 import { TestPlayer } from "@/components/arcade/play/TestPlayer";
 import { EXPLORER_TX, resetLeaderboard, tipGame, truncateAddress } from "@/services/stellarAdapter";
 import { moderateGame, reportGame } from "@/services/gamesApi";
 import { accountUrl, isOnchainEnabled, stellarConfig } from "@/lib/stellar";
+
+/** Juegos de tablero: en móvil el panel va debajo, así que el reproductor es más alto. */
+const BOARD_GAMES = new Set(["soroban-tactics", "horizon-chess"]);
 
 export const Route = createFileRoute("/game/$id")({
   // Juegos de la comunidad: sus metadatos viven en KV, así que se leen en el servidor
@@ -198,10 +207,21 @@ function GamePage() {
       <motion.div
         initial={{ opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="relative aspect-video overflow-hidden rounded-2xl border-2 border-foreground bg-primary shadow-hard-lg"
+        className={cn(
+          "relative overflow-hidden rounded-2xl border-2 border-foreground bg-primary shadow-hard-lg",
+          BOARD_GAMES.has(game.id) ? "aspect-[4/5] sm:aspect-video" : "aspect-video",
+        )}
       >
         {game.id === "lumen-runner" ? (
           <LumenRunnerPlayer game={game} />
+        ) : game.id === "friendbot-frenzy" ? (
+          <FriendbotFrenzyPlayer game={game} />
+        ) : game.id === "anchor-wars" ? (
+          <AnchorWarsPlayer game={game} />
+        ) : game.id === "horizon-chess" ? (
+          <HorizonChessPlayer game={game} />
+        ) : game.id === "soroban-tactics" ? (
+          <SorobanTacticsPlayer game={game} />
         ) : game.buildUrl ? (
           <IframePlayer game={game} />
         ) : (
@@ -215,7 +235,7 @@ function GamePage() {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <GlowBadge>Testnet Ready</GlowBadge>
             {community?.hidden && <GlowBadge tone="accent">Oculto por moderación</GlowBadge>}
-            {game.id === "lumen-runner" && <GlowBadge tone="gold">Replay verificado</GlowBadge>}
+            {hasReplay(game.id) && <GlowBadge tone="gold">Replay verificado</GlowBadge>}
             {state && <GlowBadge tone="accent">Registrado on-chain</GlowBadge>}
             {state?.verifier && <GlowBadge tone="gold">Anti-trampa</GlowBadge>}
             {game.contractId && <GlowBadge tone="accent">Soroban Powered</GlowBadge>}

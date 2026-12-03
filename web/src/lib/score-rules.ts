@@ -23,9 +23,13 @@ export const DEFAULT_RULE: ScoreRule = {
 const RULES: Record<string, Partial<ScoreRule>> = {
   // Lumen Runner: el puntaje lo recalcula el verifier con el replay; esta regla solo acota.
   "lumen-runner": { minSeconds: 1, maxPerSecond: 400, maxScore: 1_000_000 },
-  "soroban-tactics": { minSeconds: 10, maxPerSecond: 50, maxScore: 10_000 },
+  // Soroban Tactics: replay de acciones (ver src/games/soroban-tactics/sim.ts); la regla solo acota.
+  "soroban-tactics": { minSeconds: 10, maxPerSecond: 50, maxScore: 20_000 },
+  // Friendbot Frenzy: también con replay (rondas de 45 s); la regla solo acota.
   "friendbot-frenzy": { maxPerSecond: 500, maxScore: 50_000 },
+  // Anchor Wars: replay de entradas (rondas de 60 s); la regla solo acota.
   "anchor-wars": { maxPerSecond: 30, maxScore: 5_000 },
+  // Horizon Chess: replay de jugadas contra la IA; la regla solo acota.
   "horizon-chess": { minSeconds: 10, maxPerSecond: 10, maxScore: 3_000 },
 };
 
