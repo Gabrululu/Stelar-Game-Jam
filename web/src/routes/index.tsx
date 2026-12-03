@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Stellar Arcade Hub" },
       {
         property: "og:description",
-        content: "El itch.io on-chain para juegos indie en Stellar Testnet.",
+        content: "Juegos indie on-chain en Stellar Testnet.",
       },
     ],
   }),

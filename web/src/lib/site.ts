@@ -5,6 +5,5 @@ export const SITE_URL = (
 ).replace(/\/$/, "");
 
 export const SITE_NAME = "Stellar Arcade Hub";
-export const SITE_DESCRIPTION =
-  "Juegos indie con leaderboards, propinas y anti-trampa on-chain en Stellar Testnet.";
+export const SITE_DESCRIPTION = "Juegos indie on-chain en Stellar Testnet.";
 export const OG_IMAGE = `${SITE_URL}/og-image.png`;
